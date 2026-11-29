@@ -1,0 +1,2 @@
+﻿export default function AdminDashboard() { return <div className="p-6">AdminDashboard - Dang phat trien</div>; }
+export { AdminDashboard };

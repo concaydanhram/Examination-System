@@ -1,35 +1,51 @@
-# Environment variables and secrets
+# Environment variables & Local Spring Boot configs
 .env
 .env.*
 !.env.example
 application-local.properties
+application-local.yml
 
 # Java / Maven
 target/
 *.class
 *.jar
 *.war
+*.ear
 
-# Node.js
+# Node.js / Vite / TypeScript
 node_modules/
 dist/
+dist-ssr/
 .vite/
+*.tsbuildinfo
+*.local
 
-# IDE
+# Runtime uploads (tránh push file rác khi test chức năng upload)
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# IDE & Editors
 .idea/
 .vscode/
 *.iml
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
 
-# Logs
+# Logs & Temp files
 *.log
 logs/
+*.orig
 
-# OS
+# OS generated files
 .DS_Store
 Thumbs.db
 desktop.ini
 
-# Local database backups
+# Database dumps & backups (chỉ giữ lại script chuẩn trong docs/database)
 *.sql
 *.sql.gz
 *.bak
+!docs/database/*.sql

@@ -46,13 +46,24 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .cors(cors -> cors.configurationSource(corsConfigurationSource()))
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, authException) -> {
-                response.setStatus(jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED);
-                response.setContentType("application/json");
-                response.getWriter().write("{\"error\":\"Your session has expired. Please sign in again.\"}");
-            }))
+            .exceptionHandling(ex -> ex
+                .authenticationEntryPoint((request, response, authException) -> {
+                    response.setStatus(jakarta.servlet.http.HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType("application/json");
+                    response.getWriter().write("{\"error\":\"Your session has expired. Please sign in again.\"}");
+                })
+                // Signed in but lacking the role: 403, never 401 (the client treats 401 as "log out").
+                .accessDeniedHandler((request, response, deniedException) -> {
+                    response.setStatus(jakarta.servlet.http.HttpServletResponse.SC_FORBIDDEN);
+                    response.setContentType("application/json");
+                    response.getWriter().write("{\"error\":\"You don't have permission to access this resource\"}");
+                }))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/auth/logout", "/api/auth/logout-all").authenticated()
+                .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll()
+                .requestMatchers("/api/auth/logout", "/api/auth/logout-all", "/api/auth/validate").authenticated()
+                .requestMatchers("/api/audit-logs/**", "/api/settings/**").hasAuthority("ROLE_SUPERADMIN")
+                .requestMatchers("/api/users/faculty").hasAuthority("ROLE_SUPERADMIN")
+                .requestMatchers("/api/users/students").hasAnyAuthority("ROLE_FACULTY", "ROLE_SUPERADMIN")
                 .requestMatchers("/api/auth/**").permitAll()
                 .requestMatchers("/ws/**").permitAll()
                 // Faculty + Head Admin both author content

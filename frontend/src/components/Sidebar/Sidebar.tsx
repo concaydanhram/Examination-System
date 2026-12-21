@@ -20,7 +20,12 @@ interface NavSection {
   items: NavItem[];
 }
 
-export default function Sidebar() {
+interface SidebarProps {
+  mobileOpen?: boolean;
+  onClose?: () => void;
+}
+
+export default function Sidebar({ mobileOpen = false, onClose }: SidebarProps) {
   const { state, dispatch } = useAuth();
   const { role, userName, page, exams, examHistory } = state;
   const isSuperAdmin = role === 'superadmin';
@@ -55,7 +60,21 @@ export default function Sidebar() {
   const nav = isSuperAdmin ? superAdminNav : isFaculty ? facultyNav : studentNav;
 
   return (
-    <nav className="w-60 bg-surface border-r border-line flex flex-col shrink-0 shadow-card">
+    <>
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/40 md:hidden"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+      )}
+      <nav
+        aria-label="Main navigation"
+        className={[
+          'fixed inset-y-0 left-0 z-50 w-60 bg-surface border-r border-line flex flex-col shrink-0 shadow-card transition-transform duration-200 md:static md:translate-x-0',
+          mobileOpen ? 'translate-x-0' : '-translate-x-full',
+        ].join(' ')}
+      >
       <div className="px-4 py-4.5 border-b border-line flex items-center gap-2.5">
         <div className="w-9 h-9 rounded-[11px] bg-(image:--grad-teal) flex items-center justify-center shrink-0 shadow-[0_4px_12px_rgba(43,127,184,.28)]">
           <LogoMark size={22} />
@@ -74,7 +93,7 @@ export default function Sidebar() {
                 key={item.id}
                 className={['flex items-center gap-2.5 p-2.5 rounded-[10px] cursor-pointer text-muted text-[13px] font-semibold transition-all duration-150 relative mb-0.5 select-none',
                   page === item.id ? 'bg-[rgba(43,127,184,.1)] text-primary' : 'hover:bg-surface-2 hover:text-secondary'].join(' ')}
-                onClick={() => dispatch({ type: 'GOTO_PAGE', page: item.id })}
+                onClick={() => { dispatch({ type: 'GOTO_PAGE', page: item.id }); onClose?.(); }}
               >
                 {page === item.id && <span className="absolute left-0 top-[22%] h-[56%] w-1 bg-primary rounded-r-[3px]" aria-hidden="true" />}
                 <i className={`ti ${item.ico} text-[15px]`} aria-hidden="true" />
@@ -106,6 +125,7 @@ export default function Sidebar() {
           <i className="ti ti-logout ml-auto text-faint text-sm" aria-hidden="true" />
         </div>
       </div>
-    </nav>
+      </nav>
+    </>
   );
 }

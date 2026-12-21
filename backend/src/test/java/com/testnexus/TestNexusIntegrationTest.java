@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.testnexus.module2_exam.entity.Exam;
 import com.testnexus.module3_taking.entity.ExamAttempt;
 import com.testnexus.module1_auth.entity.User;
+import com.testnexus.common.config.LoginRateLimitFilter;
 import com.testnexus.module4_proctoring.repository.ActivityLogRepository;
 import com.testnexus.module2_exam.repository.ExamRepository;
 import com.testnexus.module1_auth.repository.UserRepository;
@@ -47,12 +48,43 @@ class TestNexusIntegrationTest {
     @Autowired private ExamRepository examRepository;
     @Autowired private ActivityLogRepository activityLogRepository;
     @Autowired private ExamWebSocketHandler examWebSocketHandler;
+    @Autowired private LoginRateLimitFilter loginRateLimitFilter;
 
     private String blankJpegDataUrl() throws Exception {
         BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ImageIO.write(img, "jpg", out);
         return "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(out.toByteArray());
+    }
+
+    @Test
+    void healthEndpointAndSecurityHeadersWork() throws Exception {
+        mockMvc.perform(get("/api/health"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("UP"))
+                .andExpect(jsonPath("$.database").value("UP"))
+                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
+                .andExpect(header().string("X-Frame-Options", "DENY"))
+                .andExpect(header().string("Referrer-Policy", "strict-origin-when-cross-origin"));
+    }
+
+    @Test
+    void loginRateLimiterReturns429AfterThreshold() throws Exception {
+        loginRateLimitFilter.reset();
+        String body = objectMapper.writeValueAsString(Map.of("email", "nobody@testnexus.com", "password", "wrong"));
+        for (int i = 0; i < 20; i++) {
+            mockMvc.perform(post("/api/auth/login")
+                            .header("X-Forwarded-For", "198.51.100.77")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isUnauthorized());
+        }
+        mockMvc.perform(post("/api/auth/login")
+                        .header("X-Forwarded-For", "198.51.100.77")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isTooManyRequests());
+        loginRateLimitFilter.reset();
     }
 
     @Test
@@ -269,6 +301,31 @@ class TestNexusIntegrationTest {
 
         mockMvc.perform(get("/api/exams/" + clonedExamId + "/preview").header("Authorization", "Bearer " + facultyToken))
                 .andExpect(status().isOk());
+
+        // Module 2 CSV import/export & FileUpload endpoints
+        mockMvc.perform(post("/api/csv/import/users")
+                        .header("Authorization", "Bearer " + facultyToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("csvContent", "name,email\nDemo,demo@hust.edu.vn"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.parsedRows").value(1));
+
+        mockMvc.perform(get("/api/csv/export/users").header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        MvcResult uploadRes = mockMvc.perform(post("/api/uploads")
+                        .header("Authorization", "Bearer " + facultyToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "fileName", "diagram.png", "originalFileName", "diagram.png",
+                                "fileType", "image/png", "fileSize", "1024",
+                                "filePath", "/uploads/diagram.png", "uploadCategory", "QUESTION"))))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long uploadId = objectMapper.readTree(uploadRes.getResponse().getContentAsString()).get("id").asLong();
+        mockMvc.perform(get("/api/uploads/my").header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(uploadId));
 
         mockMvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + studentToken))
                 .andExpect(status().isOk());

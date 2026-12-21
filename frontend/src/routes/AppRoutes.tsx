@@ -221,6 +221,7 @@ function PageContent() {
 export default function AppRoutes() {
   const { state } = useAuth();
   const { screen } = state;
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   if (screen === 'auth') return <Login />;
 
@@ -228,12 +229,12 @@ export default function AppRoutes() {
 
   return (
     <div className="flex h-screen overflow-hidden">
-      <Sidebar />
-      <div className="bg-surface flex-1 flex flex-col overflow-hidden">
-        <Navbar />
-        <div className="flex-1 p-6 overflow-y-auto">
+      <Sidebar mobileOpen={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />
+      <div className="bg-surface flex-1 flex flex-col overflow-hidden min-w-0">
+        <Navbar onToggleMenu={() => setMobileNavOpen(o => !o)} />
+        <main className="flex-1 p-4 md:p-6 overflow-y-auto">
           <PageContent />
-        </div>
+        </main>
       </div>
     </div>
   );

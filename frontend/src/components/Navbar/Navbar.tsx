@@ -3,21 +3,39 @@ import { useAuth } from '../../modules/module1-auth/context/AuthContext';
 
 const PAGE_TITLES: Record<string, string> = {
   dashboard: 'Dashboard', questions: 'Question Bank', exams: 'Exam Config',
-  results: 'Results', students: 'Manage Students', faculty: 'Manage Faculty',
-  examapprovals: 'Exam Approvals', certificates: 'Certificates',
+  exammanagement: 'Exam Management', peerapprovals: 'Exam Approval Center',
+  livemonitor: 'Live Monitor', results: 'Results', students: 'Manage Students',
+  faculty: 'Manage Faculty', examapprovals: 'Exam Approvals', certificates: 'Certificates',
+  mycertificates: 'My Certificates', examanalysis: 'My Analysis',
   exam: 'Take Exam', myresults: 'My Results', profile: 'Profile',
   chpw: 'Change Password', analytics: 'Analytics',
 };
 
-export default function Navbar() {
+interface NavbarProps {
+  onToggleMenu?: () => void;
+}
+
+export default function Navbar({ onToggleMenu }: NavbarProps) {
   const { state, dispatch } = useAuth();
   const isDark = state.theme === 'dark';
 
   const toggleTheme = () => dispatch({ type: 'SET', payload: { theme: isDark ? 'light' : 'dark' } });
 
   return (
-    <header className="bg-surface border-b border-line h-14 px-6 flex items-center justify-between shrink-0 shadow-card">
-      <div className="font-display text-[17px] font-bold text-secondary">{PAGE_TITLES[state.page] || 'Portal'}</div>
+    <header className="bg-surface border-b border-line h-14 px-4 md:px-6 flex items-center justify-between shrink-0 shadow-card">
+      <div className="flex items-center gap-2.5 min-w-0">
+        {onToggleMenu && (
+          <button
+            type="button"
+            className="md:hidden w-9 h-9 rounded-lg border border-line-strong bg-surface-2 text-foreground flex items-center justify-center cursor-pointer"
+            onClick={onToggleMenu}
+            aria-label="Open navigation menu"
+          >
+            <i className="ti ti-menu-2 text-[18px]" aria-hidden="true" />
+          </button>
+        )}
+        <div className="font-display text-[17px] font-bold text-secondary truncate">{PAGE_TITLES[state.page] || 'Portal'}</div>
+      </div>
       <div className="flex items-center gap-3">
         <button
           className="w-9 h-9 rounded-full border border-line-strong bg-surface-2 text-foreground cursor-pointer flex items-center justify-center text-[15px] transition-all duration-150 hover:bg-surface-3 hover:border-primary"

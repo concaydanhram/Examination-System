@@ -1,4 +1,5 @@
 package com.testnexus.module2_exam.entity;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.testnexus.module1_auth.entity.User;
 
 import jakarta.persistence.*;
@@ -12,6 +13,7 @@ public class FileUpload {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "uploaded_by", nullable = false)
     private User uploadedBy;

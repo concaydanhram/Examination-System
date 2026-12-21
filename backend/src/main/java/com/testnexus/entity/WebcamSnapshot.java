@@ -1,5 +1,6 @@
 package com.testnexus.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -7,8 +8,8 @@ import java.time.LocalDateTime;
 @Table(name = "webcam_snapshots")
 public class WebcamSnapshot {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
-    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "student_id", nullable = false) private User student;
-    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "exam_id", nullable = false) private Exam exam;
+    @JsonIgnore @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "student_id", nullable = false) private User student;
+    @JsonIgnore @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "exam_id", nullable = false) private Exam exam;
     @Column(nullable = false) private String filePath;
     private String faceStatus;
     @Column(name = "captured_at") private LocalDateTime capturedAt;

@@ -5,12 +5,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.testnexus.entity.Exam;
 import com.testnexus.entity.ExamAttempt;
 import com.testnexus.entity.User;
+import com.testnexus.repository.ActivityLogRepository;
 import com.testnexus.repository.ExamRepository;
 import com.testnexus.repository.UserRepository;
 import com.testnexus.service.AntiCheatingService;
 import com.testnexus.service.ExamAttemptService;
 import com.testnexus.service.NotificationService;
 import com.testnexus.service.SqlSandboxService;
+import com.testnexus.websocket.ExamSessionMessage;
+import com.testnexus.websocket.ExamWebSocketHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -19,6 +22,10 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -38,6 +45,25 @@ class TestNexusIntegrationTest {
     @Autowired private NotificationService notificationService;
     @Autowired private UserRepository userRepository;
     @Autowired private ExamRepository examRepository;
+    @Autowired private ActivityLogRepository activityLogRepository;
+    @Autowired private ExamWebSocketHandler examWebSocketHandler;
+
+    private String blankJpegDataUrl() throws Exception {
+        BufferedImage img = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ImageIO.write(img, "jpg", out);
+        return "data:image/jpeg;base64," + Base64.getEncoder().encodeToString(out.toByteArray());
+    }
+
+    @Test
+    void websocketSockJsAllowsConfiguredFrontendOrigins() throws Exception {
+        mockMvc.perform(get("/ws/info").header("Origin", "http://localhost:3000"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:3000"));
+        mockMvc.perform(get("/ws/info").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
+    }
 
     private String login(String email, String password) throws Exception {
         MvcResult res = mockMvc.perform(post("/api/auth/login")
@@ -134,7 +160,7 @@ class TestNexusIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.remainingSeconds").isNumber());
 
-        // ── Module 4: Proctoring, Anti-Cheating & Notifications ────────────────
+        // ── Module 4: Proctoring, OpenCV Snapshot, WebSocket Events & Notifications ──
         User student = userRepository.findByEmail("student@testnexus.com").orElseThrow();
         Exam exam = examRepository.findById(examId).orElseThrow();
 
@@ -143,10 +169,26 @@ class TestNexusIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.remainingSeconds").isNumber());
 
+        // Real OpenCV face detection snapshot upload (blank image -> no_face)
+        mockMvc.perform(post("/api/proctoring/snapshot/" + examId)
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("image", blankJpegDataUrl()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.faceStatus").value("no_face"));
+
+        // WebSocket TAB_SWITCH & FULLSCREEN_EXIT event handling -> persisted to activity_logs
+        examWebSocketHandler.handleExamEvent(ExamSessionMessage.builder()
+                .type("TAB_SWITCH").examId(examId).studentId(student.getId()).violationCount(1).build());
+        examWebSocketHandler.handleExamEvent(ExamSessionMessage.builder()
+                .type("FULLSCREEN_EXIT").examId(examId).studentId(student.getId()).build());
+        assertThat(activityLogRepository.findByStudentIdAndExamId(student.getId(), examId).size()).isGreaterThanOrEqualTo(3);
+
         // Faculty can view snapshots (RBAC fix verified); student cannot
         mockMvc.perform(get("/api/proctoring/snapshots/" + examId + "/" + student.getId())
                         .header("Authorization", "Bearer " + facultyToken))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].faceStatus").value("no_face"));
         mockMvc.perform(get("/api/proctoring/snapshots/" + examId + "/" + student.getId())
                         .header("Authorization", "Bearer " + studentToken))
                 .andExpect(status().isForbidden());
@@ -156,6 +198,10 @@ class TestNexusIntegrationTest {
         assertThat(antiCheatingService.getSuspiciousScoreForAttempt(attempt.getId())).isEqualTo(15);
 
         notificationService.send(student, "PROCTORING_ALERT", "Warning", "Stay on exam tab", "EXAM", examId);
+        mockMvc.perform(get("/api/notifications")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].title").value("Warning"));
         mockMvc.perform(get("/api/notifications/unread-count")
                         .header("Authorization", "Bearer " + studentToken))
                 .andExpect(status().isOk())
@@ -211,5 +257,20 @@ class TestNexusIntegrationTest {
         mockMvc.perform(get("/api/leaderboard/exam/" + examId).header("Authorization", "Bearer " + studentToken))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.entries[0].studentName").value("Student Demo"));
+
+        // Module 5 CSV export + Module 2 exam clone (creates DRAFT) & preview + Module 1 logout
+        mockMvc.perform(get("/api/results/export?examId=" + examId).header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        MvcResult cloneRes = mockMvc.perform(post("/api/exams/" + examId + "/clone").header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long clonedExamId = objectMapper.readTree(cloneRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(get("/api/exams/" + clonedExamId + "/preview").header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/auth/logout").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk());
     }
 }

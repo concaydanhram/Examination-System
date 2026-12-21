@@ -39,7 +39,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     theme: ((typeof localStorage !== 'undefined' && localStorage.getItem('testnexus_theme')) || 'light') as AppState['theme'],
     // Restore a previous session immediately (optimistic) — real data is fetched right after mount.
     ...(storedSession ? {
-      screen: 'app' as const, page: 'dashboard', role: storedSession.role as AppState['role'],
+      // A restored session that still owes a first-login password change goes straight back to it.
+      screen: 'app' as const, page: storedSession.user.mustChangePassword ? 'chpw' : 'dashboard', role: storedSession.role as AppState['role'],
       userName: storedSession.name, userEmail: storedSession.email, currentUser: storedSession.user,
       adminInfo: storedSession.user,
     } : {}),

@@ -1,6 +1,6 @@
 import React from 'react';
-import { AuthProvider, useAuth } from './context/AuthContext';
-import { ExamProvider } from './context/ExamContext';
+import { AuthProvider, useAuth } from './modules/module1-auth/context/AuthContext';
+import { ExamProvider } from './modules/module3-taking/context/ExamContext';
 import AppRoutes from './routes/AppRoutes';
 
 function DataErrorBanner() {

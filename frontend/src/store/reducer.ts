@@ -1,5 +1,5 @@
 import { gradeFor, scoreCalc } from '../utils/helpers';
-import { MAX_TABS } from '../utils/antiCheat';
+import { MAX_TABS } from '../modules/module4-proctoring/utils/antiCheat';
 import type {
   User, Exam, Question, MCQQuestion, ExamMode, ExamStatus, FaceViolations, ExamResultSummary, ResultAnalysis, ExamFormState,
 } from '../types';

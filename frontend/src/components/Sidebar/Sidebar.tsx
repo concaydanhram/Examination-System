@@ -1,6 +1,6 @@
 import React from 'react';
-import { useAuth } from '../../context/AuthContext';
-import { logout as authLogout } from '../../services/authService';
+import { useAuth } from '../../modules/module1-auth/context/AuthContext';
+import { logout as authLogout } from '../../modules/module1-auth/services/authService';
 import { checkAccess } from '../../utils/helpers';
 import { LogoMark } from '../Logo/Logo';
 

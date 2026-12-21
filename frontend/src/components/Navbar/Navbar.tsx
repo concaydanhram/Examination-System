@@ -1,5 +1,5 @@
 import React from 'react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth } from '../../modules/module1-auth/context/AuthContext';
 
 const PAGE_TITLES: Record<string, string> = {
   dashboard: 'Dashboard', questions: 'Question Bank', exams: 'Exam Config',

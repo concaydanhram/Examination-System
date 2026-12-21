@@ -19,6 +19,12 @@ public class AuditLogService {
 
     @Transactional
     public void log(User actor, String action, String entity, Long entityId,
+                    String oldValue, String newValue) {
+        log(actor, action, entity, entityId, oldValue, newValue, null);
+    }
+
+    @Transactional
+    public void log(User actor, String action, String entity, Long entityId,
                     String oldValue, String newValue, String ip) {
         repo.save(new AuditLog(
                 actor != null ? actor.getId() : null,

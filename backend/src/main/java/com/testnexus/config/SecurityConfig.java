@@ -95,6 +95,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/exams/*/submit").hasAuthority("ROLE_STUDENT")
                 .requestMatchers("/api/exams/*/start").hasAuthority("ROLE_STUDENT")
                 .requestMatchers("/api/results/my").hasAuthority("ROLE_STUDENT")
+                .requestMatchers("/api/proctoring/snapshots/**").hasAnyAuthority("ROLE_FACULTY", "ROLE_SUPERADMIN")
                 .requestMatchers("/api/proctoring/**").hasAuthority("ROLE_STUDENT")
                 .requestMatchers("/api/judge/**").authenticated()
                 .requestMatchers(HttpMethod.GET, "/api/exams").authenticated()

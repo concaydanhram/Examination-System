@@ -1,5 +1,7 @@
 interface ScoreRingProps {
-  percentage: number;
+  percentage?: number;
+  /** Alias supported for ExamPage (Module 3) compatibility. */
+  pct?: number;
   size?: number;
   strokeWidth?: number;
   label?: string;
@@ -8,12 +10,13 @@ interface ScoreRingProps {
 
 export function ScoreRing({
   percentage,
+  pct,
   size = 112,
   strokeWidth = 10,
   label,
   sublabel,
 }: ScoreRingProps) {
-  const clamped = Math.max(0, Math.min(100, percentage));
+  const clamped = Math.max(0, Math.min(100, percentage ?? pct ?? 0));
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
   const offset = circumference - (clamped / 100) * circumference;

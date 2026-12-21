@@ -73,6 +73,11 @@ public class ResultService {
     }
 
     @Transactional(readOnly = true)
+    public ResultDto.Response getById(Long resultId, boolean includeSnapshot) {
+        return getResultById(resultId, includeSnapshot);
+    }
+
+    @Transactional(readOnly = true)
     public ExamResult getResultEntity(Long resultId) {
         return examResultRepository.findById(resultId)
                 .orElseThrow(() -> new NoSuchElementException("ExamResult not found with id: " + resultId));

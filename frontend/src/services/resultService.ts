@@ -43,6 +43,9 @@ export async function fetchResultsByExam(examId: number): Promise<ExamResultSumm
   return (rows || []).map(mapResultFromBackend);
 }
 
+/** Alias kept for ExamManagement (Module 2) compatibility. */
+export const fetchExamResults = fetchResultsByExam;
+
 export async function fetchResultsByStudent(studentId: number): Promise<ExamResultSummary[]> {
   const rows = await apiGet<ResultDto[]>(`/results/student/${studentId}`);
   return (rows || []).map(mapResultFromBackend);

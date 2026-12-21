@@ -1,0 +1,215 @@
+package com.testnexus;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.testnexus.entity.Exam;
+import com.testnexus.entity.ExamAttempt;
+import com.testnexus.entity.User;
+import com.testnexus.repository.ExamRepository;
+import com.testnexus.repository.UserRepository;
+import com.testnexus.service.AntiCheatingService;
+import com.testnexus.service.ExamAttemptService;
+import com.testnexus.service.NotificationService;
+import com.testnexus.service.SqlSandboxService;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class TestNexusIntegrationTest {
+
+    @Autowired private MockMvc mockMvc;
+    @Autowired private ObjectMapper objectMapper;
+    @Autowired private SqlSandboxService sqlSandboxService;
+    @Autowired private ExamAttemptService examAttemptService;
+    @Autowired private AntiCheatingService antiCheatingService;
+    @Autowired private NotificationService notificationService;
+    @Autowired private UserRepository userRepository;
+    @Autowired private ExamRepository examRepository;
+
+    private String login(String email, String password) throws Exception {
+        MvcResult res = mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("email", email, "password", password))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty())
+                .andReturn();
+        JsonNode node = objectMapper.readTree(res.getResponse().getContentAsString());
+        return node.get("token").asText();
+    }
+
+    @Test
+    void sqlSandboxAllowsSelectAndBlocksDrop() {
+        String seed = "CREATE TABLE emp (id INT, name VARCHAR(50)); INSERT INTO emp VALUES (1, 'Alice'), (2, 'Bob');";
+        SqlSandboxService.SqlResult ok = sqlSandboxService.run(seed, "SELECT name FROM emp WHERE id = 1");
+        assertThat(ok.error()).isNull();
+        assertThat(ok.rows()).hasSize(1);
+
+        SqlSandboxService.SqlResult blocked = sqlSandboxService.run(seed, "DROP TABLE emp");
+        assertThat(blocked.error()).isNotNull();
+    }
+
+    @Test
+    void fullEndToEndFlowAcrossAllFiveModules() throws Exception {
+        // ── Module 1: Authentication, RBAC, Audit Logs & Settings ──────────────
+        String adminToken = login("headadmin@testnexus.com", "TestNexus@123");
+        String facultyToken = login("faculty@testnexus.com", "TestNexus@123");
+        String studentToken = login("student@testnexus.com", "TestNexus@123");
+
+        mockMvc.perform(get("/api/users/profile").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.email").value("student@testnexus.com"));
+
+        mockMvc.perform(get("/api/audit-logs").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/api/audit-logs").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/api/settings").header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk());
+
+        // ── Module 2: Question Bank & Exam Creation / Approval ─────────────────
+        Map<String, Object> qPayload = Map.of(
+                "type", "MCQ",
+                "topic", "Algorithms",
+                "difficulty", "Easy",
+                "marks", 10,
+                "questionText", "What is the time complexity of binary search?",
+                "options", List.of("O(n)", "O(log n)", "O(n^2)", "O(1)"),
+                "correctIndex", 1
+        );
+        MvcResult qRes = mockMvc.perform(post("/api/questions")
+                        .header("Authorization", "Bearer " + facultyToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(qPayload)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long questionId = objectMapper.readTree(qRes.getResponse().getContentAsString()).get("id").asLong();
+
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        Map<String, Object> examPayload = new java.util.HashMap<>();
+        examPayload.put("title", "Midterm Algorithms");
+        examPayload.put("mode", "MCQ");
+        examPayload.put("duration", 30);
+        examPayload.put("startTime", now.minusMinutes(5).toString());
+        examPayload.put("endTime", now.plusHours(1).toString());
+        examPayload.put("showResult", true);
+        examPayload.put("finalExam", true);
+        examPayload.put("webcamEnabled", true);
+        examPayload.put("maxTabSwitches", 5);
+        examPayload.put("mcqQuestionIds", List.of(questionId));
+        MvcResult examRes = mockMvc.perform(post("/api/exams/create")
+                        .header("Authorization", "Bearer " + facultyToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(examPayload)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long examId = objectMapper.readTree(examRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(patch("/api/exams/" + examId + "/submit-for-approval")
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(patch("/api/exams/" + examId + "/approve")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUBLISHED"));
+
+        // ── Module 3: Exam Taking & Timer Start ────────────────────────────────
+        mockMvc.perform(post("/api/exams/" + examId + "/start")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.remainingSeconds").isNumber());
+
+        // ── Module 4: Proctoring, Anti-Cheating & Notifications ────────────────
+        User student = userRepository.findByEmail("student@testnexus.com").orElseThrow();
+        Exam exam = examRepository.findById(examId).orElseThrow();
+
+        mockMvc.perform(get("/api/proctoring/timer/" + examId)
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.remainingSeconds").isNumber());
+
+        // Faculty can view snapshots (RBAC fix verified); student cannot
+        mockMvc.perform(get("/api/proctoring/snapshots/" + examId + "/" + student.getId())
+                        .header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/proctoring/snapshots/" + examId + "/" + student.getId())
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isForbidden());
+
+        ExamAttempt attempt = examAttemptService.startAttempt(examId, student);
+        antiCheatingService.logEvent(attempt, student, exam, "TAB_SWITCH", "Switched tab", 2, 15);
+        assertThat(antiCheatingService.getSuspiciousScoreForAttempt(attempt.getId())).isEqualTo(15);
+
+        notificationService.send(student, "PROCTORING_ALERT", "Warning", "Stay on exam tab", "EXAM", examId);
+        mockMvc.perform(get("/api/notifications/unread-count")
+                        .header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(1));
+
+        // ── Module 5: Grading, Results, Analysis, Certificates & Analytics ─────
+        Map<String, Object> submitPayload = Map.of(
+                "mcqAnswers", Map.of(String.valueOf(questionId), 1),
+                "submitReason", "manual",
+                "tabSwitchCount", 1,
+                "timeUsedSeconds", 120
+        );
+        MvcResult submitRes = mockMvc.perform(post("/api/exams/" + examId + "/submit")
+                        .header("Authorization", "Bearer " + studentToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(submitPayload)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.mcqScore").value(10))
+                .andExpect(jsonPath("$.percentage").value(100.0))
+                .andExpect(jsonPath("$.passed").value(true))
+                .andReturn();
+        long resultId = objectMapper.readTree(submitRes.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(get("/api/results/my").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(resultId));
+
+        mockMvc.perform(get("/api/results/" + resultId + "/analysis").header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.overall.correct").value(1));
+
+        MvcResult certRes = mockMvc.perform(post("/api/certificates")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("examResultId", resultId))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.certId").isNotEmpty())
+                .andReturn();
+        String certId = objectMapper.readTree(certRes.getResponse().getContentAsString()).get("certId").asText();
+
+        mockMvc.perform(get("/api/certificates/" + certId).header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.studentName").value("Student Demo"));
+
+        mockMvc.perform(get("/api/analytics/summary").header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalSubmissions").value(1));
+
+        mockMvc.perform(get("/api/analytics/exams/" + examId).header("Authorization", "Bearer " + facultyToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.passCount").value(1));
+
+        mockMvc.perform(get("/api/leaderboard/exam/" + examId).header("Authorization", "Bearer " + studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.entries[0].studentName").value("Student Demo"));
+    }
+}

@@ -1,29 +1,75 @@
-/**
- * Result Service — real backend calls for exam results.
- *
- * fetchMyResults()/fetchExamResults() return the lightweight summary shape
- * (see mappers.mapResultFromBackend) used for lists/cards/certificates.
- * fetchResultAnalysis() returns the FULL real 12-section breakdown (correct
- * answers included) for a single result — call this on demand when a
- * detail/analysis page opens, not eagerly for every history row.
- */
-import { apiGet } from './apiClient';
-import { mapResultFromBackend } from './mappers';
+import { apiGet, apiGetBlob } from './apiClient';
 import type { ResultDto } from './dto';
-import type { ExamResultSummary, ResultAnalysis, ExamAnalytics } from '../types';
+import { mapResultFromBackend } from './mappers';
+import type {
+  ExamAnalytics,
+  ExamResultSummary,
+  ResultAnalysis,
+} from '../types';
 
-export const fetchMyResults = async (): Promise<ExamResultSummary[]> =>
-  (await apiGet<ResultDto[]>('/results/my')).map(mapResultFromBackend);
+export interface LeaderboardEntry {
+  rank: number;
+  studentId: number;
+  studentName: string;
+  roll?: string | null;
+  branch?: string | null;
+  percentage: number;
+  totalScore: number;
+  maxScore: number;
+  grade: string;
+  passed: boolean;
+  submittedAt?: string | null;
+}
 
-export const fetchExamResults = async (examId: number): Promise<ExamResultSummary[]> =>
-  (await apiGet<ResultDto[]>(`/results/exam/${examId}`)).map(mapResultFromBackend);
+export interface LeaderboardResponse {
+  examId?: number | null;
+  examTitle: string;
+  entries: LeaderboardEntry[];
+  totalSubmissions: number;
+}
 
-export const fetchResultById = async (resultId: number): Promise<ExamResultSummary> =>
-  mapResultFromBackend(await apiGet<ResultDto>(`/results/${resultId}`));
+export async function fetchMyResults(): Promise<ExamResultSummary[]> {
+  const rows = await apiGet<ResultDto[]>('/results/my');
+  return (rows || []).map(mapResultFromBackend);
+}
 
-/** Real backend-computed 12-section analysis — see ResultAnalysisDto on the backend. */
-export const fetchResultAnalysis = async (resultId: number): Promise<ResultAnalysis> =>
-  apiGet<ResultAnalysis>(`/results/${resultId}/analysis`);
+export async function fetchAllResults(): Promise<ExamResultSummary[]> {
+  const rows = await apiGet<ResultDto[]>('/results');
+  return (rows || []).map(mapResultFromBackend);
+}
 
-export const fetchExamAnalytics = async (examId: number): Promise<ExamAnalytics> =>
-  apiGet<ExamAnalytics>(`/results/analytics/${examId}`);
+export async function fetchResultsByExam(examId: number): Promise<ExamResultSummary[]> {
+  const rows = await apiGet<ResultDto[]>(`/results/exam/${examId}`);
+  return (rows || []).map(mapResultFromBackend);
+}
+
+export async function fetchResultsByStudent(studentId: number): Promise<ExamResultSummary[]> {
+  const rows = await apiGet<ResultDto[]>(`/results/student/${studentId}`);
+  return (rows || []).map(mapResultFromBackend);
+}
+
+export async function fetchResultById(resultId: number): Promise<ExamResultSummary> {
+  const row = await apiGet<ResultDto>(`/results/${resultId}`);
+  return mapResultFromBackend(row);
+}
+
+export async function fetchResultAnalysis(resultId: number): Promise<ResultAnalysis> {
+  return apiGet<ResultAnalysis>(`/results/${resultId}/analysis`);
+}
+
+export async function fetchExamAnalytics(examId: number): Promise<ExamAnalytics> {
+  return apiGet<ExamAnalytics>(`/analytics/exams/${examId}/summary`);
+}
+
+export async function fetchExamLeaderboard(examId: number, limit = 50): Promise<LeaderboardResponse> {
+  return apiGet<LeaderboardResponse>(`/leaderboard/exam/${examId}?limit=${limit}`);
+}
+
+export async function fetchGlobalLeaderboard(limit = 20): Promise<LeaderboardResponse> {
+  return apiGet<LeaderboardResponse>(`/leaderboard?limit=${limit}`);
+}
+
+export async function exportResultsCsv(examId?: number): Promise<Blob> {
+  const path = examId ? `/results/export?examId=${examId}` : '/results/export';
+  return apiGetBlob(path);
+}

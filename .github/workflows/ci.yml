@@ -40,5 +40,6 @@ jobs:
       - name: Install OpenCV native runtime libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libgl1 libgomp1 libsm6 libxext6 libxrender1 libgtk-3-0
+          sudo apt-get install -y --no-install-recommends libgl1 libgomp1 libsm6 libxext6 libxrender1 libgtk2.0-0t64 || \
+            sudo apt-get install -y --no-install-recommends libgl1 libgomp1 libsm6 libxext6 libxrender1 libgtk2.0-0
       - run: mvn -B test -DargLine="-Djava.awt.headless=true"

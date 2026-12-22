@@ -10,7 +10,10 @@ RUN mvn package -DskipTests -q
 FROM eclipse-temurin:21-jre-jammy
 WORKDIR /app
 
-RUN groupadd --system appgroup && useradd --system --gid appgroup appuser \
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libgl1 libgomp1 libglib2.0-0 libsm6 libxext6 libxrender1 \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system appgroup && useradd --system --gid appgroup appuser \
     && mkdir -p /app/uploads && chown -R appuser:appgroup /app
 
 COPY --from=build --chown=appuser:appgroup /app/target/*.jar app.jar

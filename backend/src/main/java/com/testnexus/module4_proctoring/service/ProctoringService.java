@@ -52,7 +52,7 @@ public class ProctoringService {
             faceDetector = new CascadeClassifier(tempFile.getAbsolutePath());
             if (faceDetector.empty()) { log.warn("Face detector empty — face detection disabled"); faceDetector = null; }
             else log.info("Face detector loaded successfully");
-        } catch (Exception e) { log.warn("Face detector init failed: {}", e.getMessage()); faceDetector = null; }
+        } catch (Throwable e) { log.warn("Face detector init failed: {}", e.getMessage()); faceDetector = null; }
     }
 
     public String processSnapshot(Long examId, Long studentId, String base64Image) {
@@ -96,6 +96,6 @@ public class ProctoringService {
             if (count == 0) return "no_face";
             if (count > 1) return "multi_face";
             return "ok";
-        } catch (Exception e) { log.error("Face detection error: {}", e.getMessage()); return "ok"; }
+        } catch (Throwable e) { log.error("Face detection error: {}", e.getMessage()); return "ok"; }
     }
 }
